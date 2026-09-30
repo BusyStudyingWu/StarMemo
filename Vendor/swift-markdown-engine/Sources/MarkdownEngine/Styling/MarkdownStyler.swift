@@ -327,17 +327,34 @@ extension MarkdownStyler {
 
     static func styleHorizontalRules(_ ctx: StylingContext) -> [StyledRange] {
         var attrs: [StyledRange] = []
-        let hrPattern = "^[ \\t]*-{3,}[ \\t]*$"
-        if let hrRegex = try? NSRegularExpression(pattern: hrPattern, options: [.anchorsMatchLines]) {
-            for hrMatch in hrRegex.matches(in: ctx.text, range: ctx.fullRange) {
-                attrs.append((hrMatch.range, [.foregroundColor: NSColor.clear]))
-                attrs.append((hrMatch.range, [
-                    .strikethroughStyle: NSUnderlineStyle.thick.rawValue,
-                    .strikethroughColor: ctx.configuration.theme.strikethroughColor
+        for (index, token) in ctx.tokens.enumerated() where token.kind == .horizontalRule {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.minimumLineHeight = ceil(ctx.baseDefaultLineHeight)
+            paragraph.maximumLineHeight = ceil(ctx.baseDefaultLineHeight)
+            paragraph.paragraphSpacing = ctx.baseParagraphSpacing
+            paragraph.lineBreakMode = .byClipping
+            // Keep long source rules on one visual row without rewriting the document.
+            if ctx.activeTokenIndices.contains(index) {
+                let container = ctx.layoutBridge?.firstTextContainer
+                let available = max(0, (container?.size.width ?? 0) - 2 * (container?.lineFragmentPadding ?? 0))
+                let presentation = HorizontalRulePresentation(availableWidth: available, fontSize: ctx.baseFont.pointSize)
+                attrs.append((token.range, [
+                    .foregroundColor: NSColor.clear,
+                    .font: presentation.font,
+                    // AppKit applies kern between characters, not after the last glyph.
+                    .kern: (presentation.width - presentation.advance) / CGFloat(max(1, token.range.length - 1)) - presentation.advance,
+                    .ligature: 0,
+                    .horizontalRuleEditingColor: ctx.configuration.theme.mutedText,
+                    .paragraphStyle: paragraph
                 ]))
-                let rulePara = NSMutableParagraphStyle()
-                attrs.append((hrMatch.range, [.paragraphStyle: rulePara]))
+                continue
             }
+            attrs.append((token.range, [
+                .foregroundColor: NSColor.clear,
+                .font: NSFont.systemFont(ofSize: 0.1),
+                .paragraphStyle: paragraph,
+                .horizontalRuleColor: ctx.configuration.theme.strikethroughColor
+            ]))
         }
         return attrs
     }

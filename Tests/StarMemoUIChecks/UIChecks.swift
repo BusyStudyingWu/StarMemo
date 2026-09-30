@@ -33,6 +33,7 @@ struct UIChecks {
             + globalSettingsChecks
             + transparencyRenderingChecks
             + themedCheckboxChecks
+            + horizontalRuleChecks
             + noteWindowCoordinatorChecks
             + statusBarIconChecks
             + appControllerChecks)

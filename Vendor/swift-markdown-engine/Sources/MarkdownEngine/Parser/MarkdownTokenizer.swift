@@ -171,6 +171,18 @@ enum MarkdownTokenizer {
                                         markerRanges: [openBacktick, closeBacktick]))
         }
 
+        // Standalone rules are tokens so the normal active-token machinery can
+        // reveal their source while editing and collapse it for preview.
+        let ruleRegex = try! NSRegularExpression(pattern: "^[ \\t]*-{3,}[ \\t]*$", options: [.anchorsMatchLines])
+        for match in ruleRegex.matches(in: text, range: fullRange) {
+            guard !tokens.contains(where: {
+                ($0.kind == .codeBlock || $0.kind == .inlineCode)
+                    && NSIntersectionRange($0.range, match.range).length > 0
+            }) else { continue }
+            tokens.append(MarkdownToken(kind: .horizontalRule, range: match.range,
+                contentRange: match.range, markerRanges: []))
+        }
+
         // GitHub-style strikethrough ~~text~~, excluding code spans/blocks.
         for match in strikethroughRegex.matches(in: text, options: [], range: fullRange) {
             let full = match.range(at: 0)

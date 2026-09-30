@@ -11,3 +11,6 @@
 - 2026-09-07: equatable editor themes; refresh coordinator and native view theme together and restyle existing content on theme changes, preserving selection, scroll position and undo history.
 - 2026-09-08: preserve selection and viewport on font-only updates; defer host updates during marked-text composition and notify on unmark; synchronize native undo/redo results back to the document Binding, scoped to the text view's own undo manager.
 - 2026-09-14: configurable completed checkbox fill and checkmark colors, retaining the historical mint fill and dark checkmark as engine defaults. StarMemo supplies theme-specific pale fills; checkbox geometry and interaction are unchanged.
+- 2026-09-15: standalone hyphen rules are parsed outside code and rendered as a one-point full-width overlay with clipped hidden source. Active rules reveal editable source; replaces wrapped thick text strikethrough rendering.
+- 2026-09-15: active horizontal-rule paragraphs also use single-row clipping, keeping the original source and undo behavior without expanding the body vertically.
+- 2026-09-28: active rules draw width-adaptive whole hyphens with right-side caret space; transparent native glyph spacing preserves source-index selection, copy and undo. Viewport resize restyles rule geometry without rewriting Markdown.

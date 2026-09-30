@@ -194,6 +194,15 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
                 lastObservedViewportWidth = newWidth
                 context.coordinator.didEnsureLayoutForCurrentDocument = false
                 context.coordinator.updateCodeBlockSelection(textView: textView)
+                // Source spacing is presentation-only; resizing must not edit text.
+                DispatchQueue.main.async {
+                    guard !textView.hasMarkedText() else { return }
+                    let text = textView.string as NSString
+                    let paragraphs = MarkdownTokenizer.parseTokens(in: textView.string)
+                        .filter { $0.kind == .horizontalRule }
+                        .map { text.paragraphRange(for: $0.range) }
+                    if !paragraphs.isEmpty { context.coordinator.restyleParagraphs(paragraphs, in: textView) }
+                }
             }
             // Only react with overscroll recalc when the viewport itself resizes
             // (window resize). Without this guard, TextKit-induced textView frame

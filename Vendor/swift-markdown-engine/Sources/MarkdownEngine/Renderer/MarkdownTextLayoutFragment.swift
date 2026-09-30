@@ -13,6 +13,8 @@ import AppKit
 // MARK: - Custom attribute keys for rendering overlays
 
 extension NSAttributedString.Key {
+    static let horizontalRuleColor = NSAttributedString.Key("HorizontalRuleColor")
+    static let horizontalRuleEditingColor = NSAttributedString.Key("HorizontalRuleEditingColor")
     static let latexImage = NSAttributedString.Key("LatexRenderedImage")
     static let latexBounds = NSAttributedString.Key("LatexImageBounds")
     static let latexIsBlock = NSAttributedString.Key("LatexIsBlock")
@@ -33,7 +35,7 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
     /// and block images drawn below text via paragraphSpacing.
     override var renderingSurfaceBounds: CGRect {
         var bounds = super.renderingSurfaceBounds
-        if hasCodeBlockBackground {
+        if hasCodeBlockBackground || horizontalRuleColor != nil || horizontalRuleEditingColor != nil {
             let containerWidth = textLayoutManager?.textContainer?.size.width ?? bounds.width
             // Extend left to container edge
             bounds.origin.x = -layoutFragmentFrame.origin.x
@@ -61,6 +63,51 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
 
         // 4. Task checkboxes (on top of hidden [ ]/[x] markers)
         drawTaskCheckboxes(at: point, in: context)
+        drawHorizontalRule(at: point, in: context)
+        drawHorizontalRuleEditing(at: point, in: context)
+    }
+
+    private var horizontalRuleEditingColor: NSColor? {
+        guard let range = fragmentNSRange, let storage = textStorage,
+              range.location < storage.length else { return nil }
+        return storage.attribute(.horizontalRuleEditingColor, at: range.location, effectiveRange: nil) as? NSColor
+    }
+
+    private func drawHorizontalRuleEditing(at point: CGPoint, in context: CGContext) {
+        guard let color = horizontalRuleEditingColor,
+              let range = fragmentNSRange, let storage = textStorage,
+              let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont,
+              let container = textLayoutManager?.textContainer,
+              let line = textLineFragments.first else { return }
+        let padding = container.lineFragmentPadding
+        let presentation = HorizontalRulePresentation(availableWidth: container.size.width - 2 * padding, fontSize: font.pointSize)
+        let text = NSAttributedString(string: presentation.text, attributes: [.font: presentation.font, .foregroundColor: color])
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        text.draw(at: CGPoint(x: point.x - layoutFragmentFrame.minX + padding,
+                              y: point.y + line.typographicBounds.midY - text.size().height / 2))
+    }
+
+    private var horizontalRuleColor: NSColor? {
+        guard let range = fragmentNSRange, let storage = textStorage,
+              range.location < storage.length else { return nil }
+        return storage.attribute(.horizontalRuleColor, at: range.location, effectiveRange: nil) as? NSColor
+    }
+
+    private func drawHorizontalRule(at point: CGPoint, in context: CGContext) {
+        guard let color = horizontalRuleColor,
+              let container = textLayoutManager?.textContainer,
+              let line = textLineFragments.first else { return }
+        let padding = container.lineFragmentPadding
+        let width = max(0, container.size.width - 2 * padding)
+        let scale = container.textView?.window?.backingScaleFactor ?? 2
+        let y = floor((point.y + line.typographicBounds.midY) * scale) / scale
+        context.saveGState()
+        context.setFillColor(color.cgColor)
+        context.fill(CGRect(x: point.x - layoutFragmentFrame.minX + padding,
+                            y: y, width: width, height: 1))
+        context.restoreGState()
     }
 
     // MARK: - Helpers

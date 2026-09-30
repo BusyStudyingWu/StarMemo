@@ -23,6 +23,7 @@ enum MarkdownTokenKind {
     case link
     case wikiLink
     case heading
+    case horizontalRule
     case codeBlock
     case inlineCode
     case blockLatex
