@@ -9,6 +9,8 @@ public final class NoteWindowState: ObservableObject {
     @Published public var opacity: Double
     @Published public var fontSize: CGFloat
     @Published public private(set) var isPinned: Bool
+    @Published public internal(set) var autoHide: Bool
+    var onToggleAutoHide: () -> Void = {}
     public let titleBar = TitleBarState()
     public let editorPresentation = EditorPresentationState()
     public let livePreview = LivePreviewState()
@@ -18,6 +20,7 @@ public final class NoteWindowState: ObservableObject {
         appearance = preferences.appearance
         opacity = preferences.opacity.isFinite ? min(max(preferences.opacity, 0), 1) : 1
         isPinned = preferences.isPinned
+        autoHide = preferences.autoHide
         self.fontSize = fontSize
         markdownCommandBus = StarMemoMarkdownCommandBus(documentID: documentID)
     }

@@ -14,17 +14,29 @@ public struct NoteWindowPreferences: Codable, Equatable, Sendable {
     public var appearance: NoteAppearance
     public var opacity: Double
     public var isPinned: Bool
+    public var autoHide: Bool
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(frame: try values.decode(CGRect.self, forKey: .frame),
+                  appearance: try values.decode(NoteAppearance.self, forKey: .appearance),
+                  opacity: try values.decode(Double.self, forKey: .opacity),
+                  isPinned: try values.decode(Bool.self, forKey: .isPinned),
+                  autoHide: try values.decodeIfPresent(Bool.self, forKey: .autoHide) ?? false)
+    }
 
     public init(
         frame: CGRect,
         appearance: NoteAppearance,
         opacity: Double,
-        isPinned: Bool
+        isPinned: Bool,
+        autoHide: Bool = false
     ) {
         self.frame = frame
         self.appearance = appearance
         self.opacity = opacity.isFinite ? min(max(opacity, 0), 1.0) : 1
         self.isPinned = isPinned
+        self.autoHide = autoHide
     }
 }
 

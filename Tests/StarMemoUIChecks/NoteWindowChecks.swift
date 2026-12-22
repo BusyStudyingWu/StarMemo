@@ -2,9 +2,109 @@ import AppKit
 @testable import MarkdownEngine
 import StarMemoCore
 import StarMemoTestSupport
-import StarMemoUI
+@testable import StarMemoUI
 
 let noteWindowChecks: [Check] = [
+    Check("bookmark timer collapses restored note away from pointer") {
+        var prefs = NoteWindowCoordinator.fallbackPreferences
+        let screen = try require(NSScreen.main).visibleFrame
+        prefs.frame = CGRect(x: NSEvent.mouseLocation.x < screen.midX ? screen.maxX - 280 : screen.minX,
+                             y: screen.minY, width: 280, height: 210)
+        prefs.autoHide = true
+        let controller = NoteWindowController(document: MarkdownDocument(text: "test"), preferences: prefs,
+            fontSize: 15, onCloseRequest: { _ in }, onRename: { _, _ in },
+            onPreferencesChange: { _, _ in }, onActivate: { _ in })
+        defer { controller.closeImmediately() }
+        controller.showAndActivate()
+        try await Task.sleep(for: .seconds(1))
+        try expect(controller.bookmarkPanel?.isVisible == true && controller.window?.isVisible == false)
+    },
+    Check("bookmark preferences migrate and round trip") {
+        let original = NoteWindowCoordinator.fallbackPreferences
+        var json = try require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        json.removeValue(forKey: "autoHide")
+        var decoded = try JSONDecoder().decode(NoteWindowPreferences.self, from: JSONSerialization.data(withJSONObject: json))
+        try expect(decoded == original && !decoded.autoHide)
+        decoded.autoHide = true
+        let restored = try JSONDecoder().decode(NoteWindowPreferences.self, from: JSONEncoder().encode(decoded))
+        try expect(restored == decoded)
+    },
+    Check("bookmark hides only after exit and restores the same window on click") {
+        let document = MarkdownDocument(text: "保留正文")
+        var saved: NoteWindowPreferences?
+        let controller = NoteWindowController(document: document, preferences: NoteWindowCoordinator.fallbackPreferences,
+            fontSize: 15, onCloseRequest: { _ in }, onRename: { _, _ in },
+            onPreferencesChange: { _, value in saved = value }, onActivate: { _ in })
+        defer { controller.closeImmediately() }
+        controller.showAndActivate()
+        let panel = try require(controller.window)
+        let frame = panel.frame
+        controller.togglePinned()
+        controller.toggleAutoHide()
+        try expect(saved?.autoHide == true)
+        controller.updateAutoHide(inside: false, blocked: false, now: 1)
+        controller.updateAutoHide(inside: true, blocked: false, now: 1.2)
+        controller.updateAutoHide(inside: false, blocked: true, now: 2)
+        controller.updateAutoHide(inside: false, blocked: false, now: 3)
+        try expect(panel.isVisible)
+        controller.updateAutoHide(inside: false, blocked: false, now: 4)
+        let tab = try require(controller.bookmarkPanel)
+        try expect(!panel.isVisible && tab.isVisible && tab.level == .floating)
+        let screen = try require(tab.screen).visibleFrame
+        try expect(tab.frame.minX == screen.minX && tab.frame.height >= 2.5 * tab.frame.width)
+        try expect(screen.contains(tab.frame))
+        let button = try require(tab.contentView as? NSButton)
+        try expect(button.title == document.displayTitle, "Tab must display the note title")
+        document.suggestedTitle = "新媒体运营周报与选题"
+        try await Task.sleep(for: .milliseconds(50))
+        try expect(button.title == document.displayTitle && button.toolTip == document.displayTitle)
+        for appearance in NoteAppearance.allCases {
+            controller.setAppearance(appearance)
+            let bitmap = try require(button.bitmapImageRepForCachingDisplay(in: button.bounds))
+            button.cacheDisplay(in: button.bounds, to: bitmap)
+            let pixel = try require(bitmap.colorAt(x: 4, y: bitmap.pixelsHigh / 2))
+            let tabButton = try require(button as? BookmarkButton)
+            let expected = NoteColorPalette(appearance: appearance)
+            try expect(tabButton.palette.surface == expected.surface && tabButton.palette.ink == expected.ink)
+            try expect(pixel.alphaComponent > 0.99)
+            let url = URL(fileURLWithPath: ".build/verification/tab-\(appearance).png")
+            try require(bitmap.representation(using: .png, properties: [:])).write(to: url)
+            let hasInk = (0..<bitmap.pixelsHigh).contains { y in
+                guard let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: y) else { return false }
+                return abs(color.greenComponent - pixel.greenComponent) > 0.4
+            }
+            try expect(hasInk, "Missing title for \(appearance)")
+        }
+        document.suggestedTitle = "Weekly Planning"
+        try await Task.sleep(for: .milliseconds(50))
+        let english = try require(button.bitmapImageRepForCachingDisplay(in: button.bounds))
+        button.cacheDisplay(in: button.bounds, to: english)
+        try require(english.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: ".build/verification/tab-english.png"))
+        button.performClick(nil)
+        try expect(panel.isVisible && !tab.isVisible && panel.frame == frame)
+        try expect(document.text == "保留正文" && saved?.frame == frame)
+        controller.updateAutoHide(inside: false, blocked: false, now: 4.1)
+        controller.updateAutoHide(inside: false, blocked: false, now: 5)
+        try expect(panel.isVisible, "Allow travel from the screen edge")
+        controller.updateAutoHide(inside: true, blocked: false, now: 5.1)
+        controller.updateAutoHide(inside: false, blocked: false, now: 6)
+        controller.updateAutoHide(inside: false, blocked: false, now: 7)
+        try expect(tab.isVisible)
+        let other = NoteWindowController(document: MarkdownDocument(text: "第二张"), preferences: try require(saved),
+            fontSize: 15, onCloseRequest: { _ in }, onRename: { _, _ in },
+            onPreferencesChange: { _, _ in }, onActivate: { _ in })
+        defer { other.closeImmediately() }
+        other.showAndActivate()
+        other.updateAutoHide(inside: false, blocked: false, now: 8)
+        other.updateAutoHide(inside: false, blocked: false, now: 9)
+        let second = try require(other.bookmarkPanel)
+        try expect(second.frame.minX == screen.minX && !second.frame.intersects(tab.frame))
+        controller.hide()
+        try expect(!panel.isVisible && !tab.isVisible)
+        controller.showAndActivate()
+        controller.toggleAutoHide()
+        try expect(saved?.autoHide == false && panel.isVisible)
+    },
     Check("blank body click receives typing after rename or deactivation") {
         for source in ["", "short"] {
             for afterRename in [true, false] {

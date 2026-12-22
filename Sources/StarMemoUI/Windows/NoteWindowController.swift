@@ -33,6 +33,10 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
     private var markdownCommandRelay: StarMemoMarkdownCommandRelay?
     private var fontSizeObserver: AnyCancellable?
     private var settingsObservers: Set<AnyCancellable> = []
+    private(set) var bookmarkPanel: NSPanel?
+    private var outsideSince: TimeInterval?
+    private var awaitingPointerEntry = false
+    private var hoverTask: Task<Void, Never>?
 
     public init(
         document: MarkdownDocument,
@@ -64,6 +68,7 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
             defer: false
         )
         super.init(window: panel)
+        state.onToggleAutoHide = { [weak self] in self?.toggleAutoHide() }
         fontSizeObserver = settings?.$editorFontSize.sink { [weak state] size in
             state?.fontSize = CGFloat(size)
         }
@@ -156,6 +161,7 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
     }
 
     deinit {
+        hoverTask?.cancel()
         if let bodyMouseMonitor {
             NSEvent.removeMonitor(bodyMouseMonitor)
         }
@@ -166,16 +172,23 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
     public var isKeyWindow: Bool { window?.isKeyWindow == true }
 
     public func showAndActivate() {
+        bookmarkPanel?.orderOut(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+        watchPointer()
     }
 
     public func hide() {
+        hoverTask?.cancel()
+        bookmarkPanel?.orderOut(nil)
         window?.orderOut(nil)
     }
 
     public func closeImmediately() {
+        hoverTask?.cancel()
+        bookmarkPanel?.close()
+        bookmarkPanel = nil
         settingsObservers.removeAll()
         fontSizeObserver = nil
         markdownCommandRelay = nil
@@ -190,7 +203,93 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
     public func togglePinned() {
         state.togglePinned()
         window?.level = state.isPinned ? .floating : .normal
+        bookmarkPanel?.level = state.isPinned ? .floating : .normal
         persistPreferences()
+    }
+
+    func toggleAutoHide() {
+        state.autoHide.toggle()
+        watchPointer()
+        persistPreferences()
+    }
+
+    private func watchPointer() {
+        hoverTask?.cancel()
+        awaitingPointerEntry = false
+        outsideSince = nil
+        guard state.autoHide else { return }
+        hoverTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard let self, let panel = self.window, panel.isVisible else { return }
+                let blocked = self.state.titleBar.isEditing || panel.inLiveResize
+                    || NSEvent.pressedMouseButtons != 0 || panel.attachedSheet != nil
+                    || NSApp.modalWindow != nil
+                    || (panel.firstResponder as? NSTextView)?.hasMarkedText() == true
+                self.updateAutoHide(inside: panel.frame.contains(NSEvent.mouseLocation),
+                                    blocked: blocked, now: ProcessInfo.processInfo.systemUptime)
+            }
+        }
+    }
+
+    func updateAutoHide(inside: Bool, blocked: Bool, now: TimeInterval) {
+        if inside { awaitingPointerEntry = false }
+        guard state.autoHide, !inside, !blocked, let panel = window, panel.isVisible else {
+            outsideSince = nil
+            return
+        }
+        guard let start = outsideSince else { outsideSince = now; return }
+        guard now - start >= (awaitingPointerEntry ? 2 : 0.5) else { return }
+        hoverTask?.cancel()
+        outsideSince = nil
+        let tab = bookmarkPanel ?? makeBookmark()
+        bookmarkPanel = tab
+        let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? panel.frame
+        let occupied = NSApp.windows.filter {
+            $0 !== tab && $0.isVisible && $0.contentView is BookmarkButton
+        }.map(\.frame)
+        tab.setFrameTopLeftPoint(BookmarkButton.position(on: screen, near: panel.frame.maxY, occupied: occupied))
+        tab.level = panel.level
+        tab.appearance = panel.appearance
+        refreshBookmark()
+        state.titleBar.pointerExitedTopEdge()
+        panel.orderOut(nil)
+        tab.orderFrontRegardless()
+    }
+
+    private func refreshBookmark() {
+        guard let button = bookmarkPanel?.contentView as? BookmarkButton else { return }
+        let name = noteDocument.displayTitle
+        button.title = name
+        button.toolTip = name
+        button.setAccessibilityLabel("展开便签 " + name)
+        button.palette = NoteColorPalette(appearance: state.appearance)
+    }
+
+    private func makeBookmark() -> NSPanel {
+        let tab = NSPanel(contentRect: NSRect(origin: .zero, size: BookmarkButton.size),
+                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        tab.isReleasedWhenClosed = false
+        tab.hidesOnDeactivate = false
+        tab.isOpaque = false
+        tab.backgroundColor = .clear
+        tab.hasShadow = true
+        tab.collectionBehavior = [.fullScreenAuxiliary]
+        let button = BookmarkButton(frame: NSRect(origin: .zero, size: tab.frame.size))
+        button.isBordered = false
+        button.target = self
+        button.action = #selector(expandBookmark)
+        tab.contentView = button
+        noteDocument.$fileURL.combineLatest(noteDocument.$suggestedTitle)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshBookmark() }
+            .store(in: &settingsObservers)
+        return tab
+    }
+
+    @objc private func expandBookmark() {
+        showAndActivate()
+        awaitingPointerEntry = true
     }
 
     public func beginRenaming() {
@@ -201,6 +300,7 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
     public func setAppearance(_ appearance: NoteAppearance) {
         window?.appearance = NSAppearance(named: appearance == .graphite ? .darkAqua : .aqua)
         state.appearance = appearance
+        refreshBookmark()
         persistPreferences()
     }
 
@@ -268,7 +368,8 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
                 frame: window.frame,
                 appearance: state.appearance,
                 opacity: state.opacity,
-                isPinned: state.isPinned
+                isPinned: state.isPinned,
+                autoHide: state.autoHide
             )
         )
     }

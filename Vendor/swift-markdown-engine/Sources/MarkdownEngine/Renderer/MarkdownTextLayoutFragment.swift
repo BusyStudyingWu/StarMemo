@@ -380,28 +380,12 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
 
             let font = (ts.attribute(.font, at: attrRange.location, effectiveRange: nil) as? NSFont)
                 ?? (textLayoutManager?.textContainer?.textView?.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize))
-            let ascent = max(0, font.ascender)
-            let descent = max(0, -font.descender)
             let configuration = (textLayoutManager?.textContainer?.textView as? NativeTextView)?.configuration ?? .default
-            let fontHeight = max(1, ceil(ascent + descent))
-            let markerWidth = ("[ ]" as NSString).size(withAttributes: [.font: font]).width
-            let size = max(
-                1.0,
-                min(
-                    floor(fontHeight * configuration.checkbox.sizeFromFontHeightFactor),
-                    floor(markerWidth * configuration.checkbox.sizeFromMarkerWidthFactor)
-                )
-            )
-            let boxX = pos.x + max(0, (markerWidth - size) / 2)
-            let centerY = pos.baselineY + (descent - ascent) / 2
-            let boxY = centerY - size / 2
-
             let scale = textLayoutManager?.textContainer?.textView?.window?.backingScaleFactor
                 ?? NSScreen.main?.backingScaleFactor ?? 2.0
-            func alignToPixel(_ value: CGFloat) -> CGFloat {
-                (value * scale).rounded(.toNearestOrAwayFromZero) / scale
-            }
-            let boxRect = CGRect(x: alignToPixel(boxX), y: alignToPixel(boxY), width: size, height: size)
+            let boxRect = TaskCheckboxGeometry.rect(x: pos.x, baselineY: pos.baselineY,
+                font: font, style: configuration.checkbox, scale: scale)
+            let size = boxRect.width
             guard !boxRect.isEmpty, !boxRect.isNull else { return }
 
             let checkboxPath = NSBezierPath(

@@ -67,24 +67,41 @@ final class LayoutBridge {
             x: point.x - fragFrame.origin.x,
             y: point.y - fragFrame.origin.y
         )
-        var lineY: CGFloat = 0
         for lineFragment in fragment.textLineFragments {
             let lineBounds = lineFragment.typographicBounds
-            if localPoint.y < lineY + lineBounds.height || lineFragment === fragment.textLineFragments.last {
-                let lineLocalPoint = CGPoint(x: localPoint.x - lineFragment.glyphOrigin.x,
-                                             y: localPoint.y - lineY)
+            if localPoint.y < lineBounds.maxY || lineFragment === fragment.textLineFragments.last {
+                let lineLocalPoint = CGPoint(x: localPoint.x - lineBounds.minX,
+                                             y: localPoint.y - lineBounds.minY)
                 let charIndex = lineFragment.characterIndex(for: lineLocalPoint)
                 let fragmentStart = tcs.offset(
                     from: tcs.documentRange.location,
                     to: fragment.rangeInElement.location
                 )
                 fraction = lineFragment.fractionOfDistanceThroughGlyph(for: lineLocalPoint)
-                return fragmentStart + lineFragment.characterRange.location + charIndex
+                // TextKit returns an index relative to the text element, not
+                // this visual line. Adding characterRange.location again can
+                // turn a wrapped-body click into a later task's checkbox.
+                guard fragmentStart != NSNotFound else { return NSNotFound }
+                return fragmentStart + charIndex
             }
-            lineY += lineBounds.height
         }
         fraction = 0
         return NSNotFound
+    }
+
+    func taskCheckboxRect(at index: Int, font: NSFont, style: CheckboxStyle, scale: CGFloat) -> CGRect? {
+        guard let tcs = textContentStorage,
+              let location = tcs.location(tcs.documentRange.location, offsetBy: index),
+              let fragment = textLayoutManager.textLayoutFragment(for: location) else { return nil }
+        let start = tcs.offset(from: tcs.documentRange.location, to: fragment.rangeInElement.location)
+        guard start != NSNotFound else { return nil }
+        let localIndex = index - start
+        guard let line = fragment.textLineFragments.first(where: { NSLocationInRange(localIndex, $0.characterRange) }) else { return nil }
+        let position = line.locationForCharacter(at: localIndex)
+        return TaskCheckboxGeometry.rect(
+            x: fragment.layoutFragmentFrame.minX + line.typographicBounds.minX + position.x,
+            baselineY: fragment.layoutFragmentFrame.minY + line.typographicBounds.minY + position.y,
+            font: font, style: style, scale: scale)
     }
 
     func invalidateDisplay(forCharacterRange range: NSRange) {

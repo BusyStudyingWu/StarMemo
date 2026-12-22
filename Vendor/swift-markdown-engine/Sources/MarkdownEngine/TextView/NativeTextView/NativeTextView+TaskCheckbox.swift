@@ -13,25 +13,30 @@ import AppKit
 
 extension NativeTextView {
     func toggleTaskCheckboxIfHit(event: NSEvent) -> Bool? {
-        guard let textContainer = textContainer,
-              let bridge = layoutBridge,
+        guard let bridge = layoutBridge,
               let storage = textStorage else { return nil }
         let localPoint = convert(event.locationInWindow, from: nil)
         let containerPoint = CGPoint(
             x: localPoint.x - textContainerOrigin.x,
             y: localPoint.y - textContainerOrigin.y
         )
-        var fraction: CGFloat = 0
-        let index = bridge.characterIndex(
-            for: containerPoint,
-            in: textContainer,
-            fractionOfDistanceBetweenInsertionPoints: &fraction
-        )
-        guard index != NSNotFound, index < storage.length else { return nil }
-
-        var effectiveRange = NSRange(location: 0, length: 0)
-        guard let isChecked = storage.attribute(.taskCheckbox, at: index, effectiveRange: &effectiveRange) as? Bool,
-              effectiveRange.length > 0 else { return nil }
+        // Test the painted controls, not the nearest insertion position: near
+        // the right edge TextKit may return the space AFTER the marker.
+        var hit: (range: NSRange, checked: Bool)?
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        storage.enumerateAttribute(.taskCheckbox, in: NSRange(location: 0, length: storage.length)) { value, range, stop in
+            guard let checked = value as? Bool,
+                  !selectedRanges.contains(where: { NSIntersectionRange($0.rangeValue, range).length > 0 }) else { return }
+            let markerFont = (storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont)
+                ?? font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            guard let box = bridge.taskCheckboxRect(at: range.location, font: markerFont,
+                    style: configuration.checkbox, scale: scale), box.contains(containerPoint) else { return }
+            hit = (range, checked)
+            stop.pointee = true
+        }
+        guard let hit else { return nil }
+        let effectiveRange = hit.range
+        let isChecked = hit.checked
 
         let nsText = storage.string as NSString
         let checkboxText = nsText.substring(with: effectiveRange)

@@ -115,6 +115,16 @@ public struct CollapsibleTitleBar: View {
                 .help(storageDetail)
                 .accessibilityLabel("\(storageStatus)。\(storageDetail)")
 
+            Button(action: windowState.onToggleAutoHide) {
+                Image(systemName: windowState.autoHide ? "bookmark.fill" : "bookmark")
+                    .frame(width: 18, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(windowState.autoHide ? "关闭自动隐藏" : "鼠标移开后收为书签")
+            .accessibilityLabel(windowState.autoHide ? "关闭自动隐藏" : "开启自动隐藏")
+            .titleBarControlRegion()
+
             Button(action: onTogglePinned) {
                 Image(systemName: windowState.isPinned ? "pin.fill" : "pin")
             }

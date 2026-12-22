@@ -9,5 +9,6 @@ let package = Package(
     ],
     targets: [
         .target(name: "MarkdownEngine"),
+        .executableTarget(name: "MarkdownEngineHitChecks", dependencies: ["MarkdownEngine"], path: "Tests/MarkdownEngineTests"),
     ]
 )
