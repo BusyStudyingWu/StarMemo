@@ -15,6 +15,7 @@ public struct NoteWindowPreferences: Codable, Equatable, Sendable {
     public var opacity: Double
     public var isPinned: Bool
     public var autoHide: Bool
+    public var bookmarkTop: CGFloat?
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -22,7 +23,8 @@ public struct NoteWindowPreferences: Codable, Equatable, Sendable {
                   appearance: try values.decode(NoteAppearance.self, forKey: .appearance),
                   opacity: try values.decode(Double.self, forKey: .opacity),
                   isPinned: try values.decode(Bool.self, forKey: .isPinned),
-                  autoHide: try values.decodeIfPresent(Bool.self, forKey: .autoHide) ?? false)
+                  autoHide: try values.decodeIfPresent(Bool.self, forKey: .autoHide) ?? false,
+                  bookmarkTop: try values.decodeIfPresent(CGFloat.self, forKey: .bookmarkTop))
     }
 
     public init(
@@ -30,13 +32,15 @@ public struct NoteWindowPreferences: Codable, Equatable, Sendable {
         appearance: NoteAppearance,
         opacity: Double,
         isPinned: Bool,
-        autoHide: Bool = false
+        autoHide: Bool = false,
+        bookmarkTop: CGFloat? = nil
     ) {
         self.frame = frame
         self.appearance = appearance
         self.opacity = opacity.isFinite ? min(max(opacity, 0), 1.0) : 1
         self.isPinned = isPinned
         self.autoHide = autoHide
+        self.bookmarkTop = bookmarkTop
     }
 }
 

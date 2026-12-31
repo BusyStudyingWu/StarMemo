@@ -26,6 +26,7 @@ let noteWindowChecks: [Check] = [
         var decoded = try JSONDecoder().decode(NoteWindowPreferences.self, from: JSONSerialization.data(withJSONObject: json))
         try expect(decoded == original && !decoded.autoHide)
         decoded.autoHide = true
+        decoded.bookmarkTop = 123
         let restored = try JSONDecoder().decode(NoteWindowPreferences.self, from: JSONEncoder().encode(decoded))
         try expect(restored == decoded)
     },
@@ -51,7 +52,8 @@ let noteWindowChecks: [Check] = [
         let tab = try require(controller.bookmarkPanel)
         try expect(!panel.isVisible && tab.isVisible && tab.level == .floating)
         let screen = try require(tab.screen).visibleFrame
-        try expect(tab.frame.minX == screen.minX && tab.frame.height >= 2.5 * tab.frame.width)
+        let edge = frame.midX < screen.midX ? screen.minX : screen.maxX - tab.frame.width
+        try expect(tab.frame.minX == edge && tab.frame.height >= 2.5 * tab.frame.width)
         try expect(screen.contains(tab.frame))
         let button = try require(tab.contentView as? NSButton)
         try expect(button.title == document.displayTitle, "Tab must display the note title")
@@ -98,7 +100,36 @@ let noteWindowChecks: [Check] = [
         other.updateAutoHide(inside: false, blocked: false, now: 8)
         other.updateAutoHide(inside: false, blocked: false, now: 9)
         let second = try require(other.bookmarkPanel)
-        try expect(second.frame.minX == screen.minX && !second.frame.intersects(tab.frame))
+        try expect(second.frame.minX == edge && !second.frame.intersects(tab.frame))
+        other.hide()
+        @MainActor func drag(_ dx: CGFloat, _ dy: CGFloat) throws {
+            let start = CGPoint(x: tab.frame.midX, y: tab.frame.midY)
+            for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseDragged, .leftMouseUp] {
+                let p = kind == .leftMouseDown ? start : CGPoint(x: start.x + dx, y: start.y + dy)
+                let event = try require(NSEvent.mouseEvent(with: kind, location: tab.convertPoint(fromScreen: p),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: tab.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                switch kind {
+                case .leftMouseDown: button.mouseDown(with: event)
+                case .leftMouseDragged: button.mouseDragged(with: event)
+                default: button.mouseUp(with: event)
+                }
+            }
+        }
+        let y = tab.frame.minY
+        let dy: CGFloat = tab.frame.midY > screen.midY ? -47 : 47
+        try drag(0, dy)
+        try expect(panel.frame == frame && tab.frame.minY == y + dy)
+        try drag(screen.maxX - tab.frame.maxX, 0)
+        try expect(tab.frame.maxX == screen.maxX && tab.isVisible && !panel.isVisible)
+        try drag(screen.minX - tab.frame.minX, 0)
+        try expect(tab.frame.minX == screen.minX && panel.frame.minX == screen.minX)
+        try expect(saved?.frame == panel.frame && panel.frame.minY == frame.minY)
+        button.performClick(nil)
+        controller.updateAutoHide(inside: true, blocked: false, now: 10)
+        controller.updateAutoHide(inside: false, blocked: false, now: 11)
+        controller.updateAutoHide(inside: false, blocked: false, now: 12)
+        try expect(tab.frame.minY == y + dy && tab.frame.minX == screen.minX)
         controller.hide()
         try expect(!panel.isVisible && !tab.isVisible)
         controller.showAndActivate()

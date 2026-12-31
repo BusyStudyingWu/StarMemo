@@ -34,6 +34,7 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
     private var fontSizeObserver: AnyCancellable?
     private var settingsObservers: Set<AnyCancellable> = []
     private(set) var bookmarkPanel: NSPanel?
+    private var bookmarkTop: CGFloat?
     private var outsideSince: TimeInterval?
     private var awaitingPointerEntry = false
     private var hoverTask: Task<Void, Never>?
@@ -49,6 +50,7 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
         onActivate: @escaping (UUID) -> Void
     ) {
         noteDocument = document
+        bookmarkTop = preferences.bookmarkTop
         state = NoteWindowState(preferences: preferences, documentID: document.id, fontSize: fontSize)
         markdownFocusCoordinator = MarkdownEditorFocusCoordinator(
             state: state.livePreview,
@@ -245,16 +247,37 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
         let tab = bookmarkPanel ?? makeBookmark()
         bookmarkPanel = tab
         let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? panel.frame
-        let occupied = NSApp.windows.filter {
-            $0 !== tab && $0.isVisible && $0.contentView is BookmarkButton
-        }.map(\.frame)
-        tab.setFrameTopLeftPoint(BookmarkButton.position(on: screen, near: panel.frame.maxY, occupied: occupied))
+        dock(tab, on: screen, frame: panel.frame)
         tab.level = panel.level
         tab.appearance = panel.appearance
         refreshBookmark()
         state.titleBar.pointerExitedTopEdge()
         panel.orderOut(nil)
         tab.orderFrontRegardless()
+    }
+
+    private func dock(_ tab: NSPanel, on screen: CGRect, frame: CGRect) {
+        let occupied = NSApp.windows.filter {
+            $0 !== tab && $0.isVisible && $0.contentView is BookmarkButton
+        }.map(\.frame)
+        let right = frame.midX >= screen.midX
+        (tab.contentView as? BookmarkButton)?.right = right
+        let top = bookmarkTop.map { screen.maxY - $0 } ?? frame.maxY
+        tab.setFrameTopLeftPoint(BookmarkButton.position(on: screen, near: top, right: right, occupied: occupied))
+    }
+
+    private func dropBookmark(from origin: CGRect, delta: CGSize) {
+        guard let panel = window, let tab = bookmarkPanel,
+              let screen = (NSScreen.screens.first { $0.frame.contains(CGPoint(x: origin.midX, y: origin.midY)) }
+                  ?? panel.screen ?? NSScreen.main)?.visibleFrame else { return }
+        var frame = panel.frame
+        if abs(delta.width) >= 4 {
+            frame.origin.x = max(screen.minX, min(screen.maxX - frame.width, frame.minX + delta.width))
+            panel.setFrameOrigin(frame.origin)
+        }
+        bookmarkTop = min(max(0, screen.maxY - origin.maxY - delta.height), max(0, screen.height - origin.height))
+        dock(tab, on: screen, frame: panel.frame)
+        persistPreferences()
     }
 
     private func refreshBookmark() {
@@ -278,6 +301,7 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
         let button = BookmarkButton(frame: NSRect(origin: .zero, size: tab.frame.size))
         button.isBordered = false
         button.target = self
+        button.onDrop = { [weak self] origin, delta in self?.dropBookmark(from: origin, delta: delta) }
         button.action = #selector(expandBookmark)
         tab.contentView = button
         noteDocument.$fileURL.combineLatest(noteDocument.$suggestedTitle)
@@ -369,7 +393,8 @@ public final class NoteWindowController: NSWindowController, NSWindowDelegate, N
                 appearance: state.appearance,
                 opacity: state.opacity,
                 isPinned: state.isPinned,
-                autoHide: state.autoHide
+                autoHide: state.autoHide,
+                bookmarkTop: bookmarkTop
             )
         )
     }

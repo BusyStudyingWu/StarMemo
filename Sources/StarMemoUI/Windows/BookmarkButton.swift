@@ -7,20 +7,60 @@ final class BookmarkButton: NSButton {
         didSet { needsDisplay = true }
     }
 
-    static func position(on screen: CGRect, near top: CGFloat, occupied: [CGRect]) -> CGPoint {
-        let pitch = size.height + 6
-        let rows = max(1, Int((screen.height + 6) / pitch))
-        let first = screen.maxY - (screen.height - (CGFloat(rows) * pitch - 6)) / 2
-        let order = (0..<rows).sorted { abs(first - CGFloat($0) * pitch - top) < abs(first - CGFloat($1) * pitch - top) }
+    var right = false { didSet { needsDisplay = true } }
+    var onDrop: ((CGRect, CGSize) -> Void)?
+    private var press: (point: CGPoint, frame: CGRect)?
+    private var dragging = false
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        press = (window.convertPoint(toScreen: event.locationInWindow), window.frame)
+        dragging = false
+        highlight(true)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let press, let window else { return }
+        let p = window.convertPoint(toScreen: event.locationInWindow)
+        let dx = p.x - press.point.x, dy = p.y - press.point.y
+        guard dragging || hypot(dx, dy) >= 4 else { return }
+        dragging = true
+        highlight(false)
+        window.setFrameOrigin(CGPoint(x: press.frame.minX + dx, y: press.frame.minY + dy))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let press, let window else { return }
+        let p = window.convertPoint(toScreen: event.locationInWindow)
+        self.press = nil
+        highlight(false)
+        let delta = CGSize(width: p.x - press.point.x, height: p.y - press.point.y)
+        if dragging || hypot(delta.width, delta.height) >= 4 {
+            onDrop?(press.frame, delta)
+        } else {
+            sendAction(action, to: target)
+        }
+    }
+
+    static func position(on screen: CGRect, near top: CGFloat, right: Bool, occupied: [CGRect]) -> CGPoint {
+        let edge = right ? screen.maxX - size.width : screen.minX
+        let low = screen.minY + size.height
+        let target = min(max(top, low), screen.maxY)
+        var candidates: [CGFloat] = [target, low, screen.maxY]
+        for frame in occupied {
+            candidates.append(frame.minY - 6)
+            candidates.append(frame.maxY + size.height + 6)
+        }
+        candidates.removeAll { $0 < low || $0 > screen.maxY }
+        candidates.sort { abs($0 - target) < abs($1 - target) }
         for column in 0...occupied.count {
-            let x = screen.minX + CGFloat(column) * (size.width + 2)
-            for row in order {
-                let y = first - CGFloat(row) * pitch
+            let x = edge + (right ? -1 : 1) * CGFloat(column) * (size.width + 2)
+            for y in candidates {
                 let rect = CGRect(x: x, y: y - size.height, width: size.width, height: size.height)
                 if !occupied.contains(where: { $0.intersects(rect) }) { return CGPoint(x: x, y: y) }
             }
         }
-        return CGPoint(x: screen.minX, y: first)
+        return CGPoint(x: edge, y: target)
     }
 
     override var isFlipped: Bool { false }
@@ -28,7 +68,7 @@ final class BookmarkButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         // Extend past the clipped left edge so only the free corners are round.
-        let ribbon = NSBezierPath(roundedRect: bounds.insetBy(dx: -5, dy: 0).offsetBy(dx: -5, dy: 0),
+        let ribbon = NSBezierPath(roundedRect: bounds.insetBy(dx: -5, dy: 0).offsetBy(dx: right ? 5 : -5, dy: 0),
                                   xRadius: 9, yRadius: 9)
         palette.surface.setFill()
         ribbon.fill()
